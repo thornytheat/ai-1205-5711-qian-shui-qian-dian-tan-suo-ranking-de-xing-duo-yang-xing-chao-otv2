@@ -106,6 +106,8 @@ class DivePolicyVersionerService:
             merged["terrain_window_size"] = int(request.terrain_window_size)
         if request.max_consecutive_same_terrain is not None:
             merged["max_consecutive_same_terrain"] = int(request.max_consecutive_same_terrain)
+        if request.composite_hazard_policy is not None:
+            merged["composite_hazard_policy"] = copy.deepcopy(request.composite_hazard_policy)
 
         row, validated = self._wal.commit_edition(request.edition_id, merged)
         self._active_policy = validated

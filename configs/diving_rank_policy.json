@@ -106,5 +106,10 @@
     "reverse_profile_tolerance_m": 2.0,
     "transit_decay_per_hour": 0.12,
     "nitrogen_decay_per_dive": 0.14
+  },
+  "composite_hazard_policy": {
+    "enabled": true,
+    "cave_terrains": ["cave_cenote"],
+    "strong_current_knots": 2.0
   }
 }

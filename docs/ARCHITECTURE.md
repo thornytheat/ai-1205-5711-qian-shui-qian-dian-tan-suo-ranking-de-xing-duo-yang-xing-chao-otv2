@@ -15,6 +15,7 @@
 | `船程疲劳与反深度护栏` | 执行水面休息时间惩罚、反深度剖面拦截与疲劳衰减 | `src/diving_site_rank/boat_fatigue_damper/fatigue_guard.py` `src/diving_site_rank/boat_fatigue_damper/contracts.py` `src/diving_site_rank/boat_fatigue_damper/service.py` | `tests/test_boat_fatigue_damper.py` |
 | `策略版本 WAL 与失效传播` | 提交新版潮汐/配额策略并联动清空下游三模块缓存 | `src/diving_site_rank/dive_policy_versioner/dive_wal.py` `src/diving_site_rank/dive_policy_versioner/contracts.py` `src/diving_site_rank/dive_policy_versioner/service.py` | `tests/test_dive_policy_versioner.py` |
 | `重排审计日志与对账` | 记录每次精排清单、OOD 拒识统计与守恒率汇总 | `src/diving_site_rank/diving_rerank_journal/dive_journal.py` `src/diving_site_rank/diving_rerank_journal/contracts.py` `src/diving_site_rank/diving_rerank_journal/service.py` | `tests/test_diving_rerank_journal.py` |
+| `发船放行与交付裁决` | 复合风险叠加拦截、技术排期授权台账撤回、临发船变更部分交付裁决 | `src/diving_site_rank/departure_clearance/hazard_gate.py` `src/diving_site_rank/departure_clearance/auth_ledger.py` `src/diving_site_rank/departure_clearance/adjudicator.py` `src/diving_site_rank/departure_clearance/service.py` | `tests/test_departure_clearance.py` |
 
 ## 关键工程约束与不变量
 
@@ -28,3 +29,7 @@
 | INV-06 | 出现非水域高温、超 120 米不可能深度、NaN 或未知潜证的 OOD 查询：执行物理边界 + 标准化特征能量门限拒识并做温度缩放 ECE 校准 | `src/diving_site_rank/dive_cert_scorer/cert_utility.py:119` | `tests/test_dive_cert_scorer.py::TestDiveCertScorer::test_ood_and_impossible_depth_rejection` |
 | INV-07 | 长短潜点列表拼批推理时 Padding 假行污染有效潜点概率：按单查询锁定统计量并在每步严格传递 `valid_mask`，`batch=1` 与 `batch=8` 误差 `<1e-6` | `src/diving_site_rank/dive_cert_scorer/service.py:208` | `tests/test_dive_cert_scorer.py::TestDiveCertScorer::test_batch_invariance_padded_vs_unpadded` |
 | INV-08 | 修改潮汐窗口或深度配额策略后，下游缓存仍返回旧版特征分：缓存键绑定 `(edition_id, config_hash)`，策略更新时显式失效三模块缓存并写审计 | `src/diving_site_rank/dive_policy_versioner/service.py:96` | `tests/test_dive_policy_versioner.py::TestDivePolicyVersioner::test_policy_update_invalidates_all_three_downstream_caches` |
+| INV-09 | 洞穴地形与强流单看均可放行，叠加超出版本化限度时必须拦截：复合风险门配置入 `composite_hazard_policy` 随策略版本哈希，输出 `COMPOSITE_CAVE_STRONG_CURRENT` | `src/diving_site_rank/departure_clearance/hazard_gate.py:8` | `tests/test_departure_clearance.py::TestCompositeHazardGate::test_pipeline_blocks_only_the_stacked_candidate` |
+| INV-10 | 技术排期授权在排单途中被撤回后不得再豁免倒置曲线拦截：授权台账三态（ACTIVE/REVOKED/UNTRACKED），撤回后 `is_tech_schedule` 请求不再生效并写 `TECH_AUTH_REVOKE` 审计 | `src/diving_site_rank/departure_clearance/auth_ledger.py:17` | `tests/test_departure_clearance.py::TestTechAuthorizationRevocation::test_revocation_mid_schedule_enforces_reverse_profile` |
+| INV-11 | 排单与安全策略发布并发时放行判断和拦截依据须来自同一版：排单持读锁并在开始时钉住 `(edition_id, config_hash, version_seq)` 快照，发布与授权变更持写锁互斥 | `src/diving_site_rank/core/rwlock.py:10` `src/diving_site_rank/pipeline.py:362` | `tests/test_departure_clearance.py::TestPolicyVersionPinning::test_concurrent_rerank_and_publish_stay_version_consistent` |
+| INV-12 | 临发船变更不得交付带旧排序旧配额的剩余潜点，也不阻塞等全单重核准：系统在当前版本下对幸存候选重评估、重排序、重守恒配额，逐项裁决 DELIVER/HOLD 并封存发船清单 | `src/diving_site_rank/pipeline.py:417` `src/diving_site_rank/departure_clearance/adjudicator.py:15` | `tests/test_departure_clearance.py::TestDepartureManifest::test_partial_delivery_with_fresh_order_and_quota` |

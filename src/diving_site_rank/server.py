@@ -29,6 +29,9 @@ ROUTE_CATALOG: list[dict[str, str]] = [
     {"method": "POST", "path": "/api/v1/diving/fatigue/dampen", "description": "M5 boat fatigue & reverse-profile damping"},
     {"method": "POST", "path": "/api/v1/diving/policy/update", "description": "M6 policy WAL update & cache invalidation"},
     {"method": "GET", "path": "/api/v1/diving/journal", "description": "M7 rerank journal entries & aggregate metrics"},
+    {"method": "POST", "path": "/api/v1/diving/departure/manifest", "description": "M8 pre-departure deliverable manifest adjudication"},
+    {"method": "POST", "path": "/api/v1/diving/tech-auth/grant", "description": "M8 grant tech-schedule reverse-profile exemption"},
+    {"method": "POST", "path": "/api/v1/diving/tech-auth/revoke", "description": "M8 revoke tech-schedule reverse-profile exemption"},
 ]
 
 
@@ -196,6 +199,21 @@ class DivingHTTPHandler(BaseHTTPRequestHandler):
             if parsed.path == "/api/v1/diving/policy/update":
                 report = self.pipeline.apply_policy_update(body)
                 self._send_json(HTTPStatus.OK, report)
+                return
+
+            if parsed.path == "/api/v1/diving/departure/manifest":
+                manifest = self.pipeline.build_departure_manifest(body)
+                self._send_json(HTTPStatus.OK, manifest)
+                return
+
+            if parsed.path == "/api/v1/diving/tech-auth/grant":
+                result = self.pipeline.grant_tech_authorization(body)
+                self._send_json(HTTPStatus.OK, result)
+                return
+
+            if parsed.path == "/api/v1/diving/tech-auth/revoke":
+                result = self.pipeline.revoke_tech_authorization(body)
+                self._send_json(HTTPStatus.OK, result)
                 return
 
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "route_not_found", "path": parsed.path})

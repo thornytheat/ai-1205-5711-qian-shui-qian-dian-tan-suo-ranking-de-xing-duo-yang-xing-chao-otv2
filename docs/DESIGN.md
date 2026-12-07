@@ -21,6 +21,7 @@
 | 船程疲劳与反深度护栏 | 执行水面休息时间惩罚、反深度剖面拦截与疲劳衰减 | `POST /api/v1/diving/fatigue/dampen` | `src/diving_site_rank/boat_fatigue_damper/fatigue_guard.py` `src/diving_site_rank/boat_fatigue_damper/contracts.py` `src/diving_site_rank/boat_fatigue_damper/service.py` | `tests/test_boat_fatigue_damper.py` |
 | 策略版本 WAL 与失效传播 | 提交新版潮汐/配额策略并联动清空下游三模块缓存 | `POST /api/v1/diving/policy/update` | `src/diving_site_rank/dive_policy_versioner/dive_wal.py` `src/diving_site_rank/dive_policy_versioner/contracts.py` `src/diving_site_rank/dive_policy_versioner/service.py` | `tests/test_dive_policy_versioner.py` |
 | 重排审计日志与对账 | 记录每次精排清单、OOD 拒识统计与守恒率汇总 | `GET /api/v1/diving/journal` | `src/diving_site_rank/diving_rerank_journal/dive_journal.py` `src/diving_site_rank/diving_rerank_journal/contracts.py` `src/diving_site_rank/diving_rerank_journal/service.py` | `tests/test_diving_rerank_journal.py` |
+| 发船放行与交付裁决 | 复合风险叠加拦截、技术排期授权台账撤回、临发船变更部分交付裁决 | `POST /api/v1/diving/departure/manifest` `POST /api/v1/diving/tech-auth/grant` `POST /api/v1/diving/tech-auth/revoke` | `src/diving_site_rank/departure_clearance/hazard_gate.py` `src/diving_site_rank/departure_clearance/auth_ledger.py` `src/diving_site_rank/departure_clearance/adjudicator.py` `src/diving_site_rank/departure_clearance/service.py` | `tests/test_departure_clearance.py` |
 
 ## 3. 边界条件与可靠性设计
 
@@ -36,12 +37,18 @@
 | 置信度校准与分布外拒识 | 出现非水域高温、超 120 米不可能深度、NaN 或未知潜证的 OOD 查询；直觉处理易导致：未校准 Logits 直接当置信度放行异常样本进入终排单 | 执行物理边界 + 标准化特征能量门限拒识并做温度缩放 ECE 校准 | `src/diving_site_rank/dive_cert_scorer/cert_utility.py:119` | `tests/test_dive_cert_scorer.py::TestDiveCertScorer::test_ood_and_impossible_depth_rejection` |
 | 单条与拼批推理结果一致性 | 长短潜点列表拼批推理时 Padding 假行污染有效潜点概率；直觉处理易导致：跨样本归约或未掩码填充位拉偏 `max` 与归一化分母 | 按单查询锁定统计量并在每步严格传递 `valid_mask`，`batch=1` 与 `batch=8` 误差 `<1e-6` | `src/diving_site_rank/dive_cert_scorer/service.py:208` | `tests/test_dive_cert_scorer.py::TestDiveCertScorer::test_batch_invariance_padded_vs_unpadded` |
 | 版本与参数变更缓存自动失效 | 修改潮汐窗口或深度配额策略后，下游缓存仍返回旧版特征分；直觉处理易导致：使用裸 `site_id` 作缓存键导致策略升级后出现陈旧复用 | 缓存键绑定 `(edition_id, config_hash)`，策略更新时显式失效三模块缓存并写审计 | `src/diving_site_rank/dive_policy_versioner/service.py:96` | `tests/test_dive_policy_versioner.py::TestDivePolicyVersioner::test_policy_update_invalidates_all_three_downstream_caches` |
+| 单因子放行叠加后超限 | 洞穴地形与强流各自单看均可放行，叠加后超出安全限度；直觉处理易导致：规则引擎只评估单条件，组合风险穿透全部单因子规则 | 版本化 `composite_hazard_policy` 复合风险门在证书打分后、潮汐/疲劳/配额前拦截，输出 `COMPOSITE_CAVE_STRONG_CURRENT` | `src/diving_site_rank/departure_clearance/hazard_gate.py:8` | `tests/test_departure_clearance.py::TestCompositeHazardGate::test_pipeline_blocks_only_the_stacked_candidate` |
+| 排单途中授权被撤回 | 技术排期的授权在排单途中被撤回，继续豁免倒置曲线拦截构成越权放行；直觉处理易导致：`is_tech_schedule` 布尔在排单开始后不再复核 | 授权台账三态（ACTIVE/REVOKED/UNTRACKED），每次排单决策实时解析有效豁免，撤回即恢复 `REVERSE_PROFILE_EXCEEDS_PRIOR_DEPTH` 拦截并写 `TECH_AUTH_REVOKE` 审计 | `src/diving_site_rank/departure_clearance/auth_ledger.py:17` | `tests/test_departure_clearance.py::TestTechAuthorizationRevocation::test_revocation_mid_schedule_enforces_reverse_profile` |
+| 排单与策略发布并发混版 | 排单执行途中安全策略发布，放行判断与拦截依据来自不同版本；直觉处理易导致：排单结束时才读取版本戳，记录新版戳但判断用的是旧配置 | 读写锁隔离：排单持读锁并在开始时钉住 `(edition_id, config_hash, version_seq)` 快照，发布与授权变更持写锁互斥，单次排单内所有判断同源 | `src/diving_site_rank/core/rwlock.py:10` `src/diving_site_rank/pipeline.py:362` | `tests/test_departure_clearance.py::TestPolicyVersionPinning::test_concurrent_rerank_and_publish_stay_version_consistent` |
+| 临发船变更的交付取舍 | 等全单重新核准可能赶不上发船，直接交付剩余潜点又带着旧排序和旧配额；直觉处理易导致：简单截断旧清单交付或全单阻塞 | 系统在当前钉住版本下对幸存候选重跑完整门链（重评估、重排序、重守恒配额），逐项裁决 DELIVER/HOLD 并封存 `FULL/PARTIAL/NO_DELIVERY` 发船清单交领队 | `src/diving_site_rank/pipeline.py:417` `src/diving_site_rank/departure_clearance/adjudicator.py:15` | `tests/test_departure_clearance.py::TestDepartureManifest::test_partial_delivery_with_fresh_order_and_quota` |
 
 ## 4. 核心不变式与一致性约束
 
 - 数值对账不变量：`stable_logsumexp` 与 50 位 `Decimal` 参考基线误差 `< 1e-6`；`batch=1` 与 `batch=8` 含 Padding 掩码输出误差 `< 1e-6`。
 - 槽位与区间不变量：Hamilton 分配后 `sum(allocated_slots.values()) == total_slots` 严格成立；潮汐窗严格满足 `[start_min, end_min)` 无重叠不漏分。
 - 缓存与状态不变量：每次策略发布生成唯一 `config_hash` 并同步刷新 `slacktide_vis_decay`、`reef_wreck_diversifier`、`depth_quota_allocator` 缓存版本。
+- 版本同源不变量：单次排单或发船清单内所有放行/拦截判断与最终记录的 `(edition_id, config_hash, version_seq)` 来自同一钉住快照。
+- 交付重算不变量：发船清单交付的潜点必然携带当前版本下重算的连续名次与重守恒配额，被拦项必然携带显式 HOLD 原因码。
 
 ## 5. 运行边界与非目标范围
 

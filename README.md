@@ -14,7 +14,10 @@ Pure Python 3.11 standard-library engine for dive site exploration ranking, cert
 - `src/diving_site_rank/boat_fatigue_damper/`: Reverse-profile safety guard, surface-interval recovery, and cumulative boat transit fatigue damping.
 - `src/diving_site_rank/dive_policy_versioner/`: Policy edition WAL versioning, rollback, and cross-module cache invalidation propagation.
 - `src/diving_site_rank/diving_rerank_journal/`: Append-only SQLite WAL rerank audit journal and atomic JSON manifest export.
+- `src/diving_site_rank/departure_clearance/`: Composite cave+current hazard gate, tech-schedule authorization ledger with mid-scheduling revocation, and pre-departure deliverable manifest adjudication.
 - `src/diving_site_rank/pipeline.py`, `cli.py`, `server.py`: End-to-end orchestration, CLI subcommands, and `ThreadingHTTPServer` JSON API.
+
+Scheduling decisions (`rerank`, `departure/manifest`) pin the active policy `(edition_id, config_hash, version_seq)` up front under a shared read lock, while policy publishes and tech-authorization mutations take the exclusive write lock — every pass/block judgment inside one run is derived from the same policy version.
 
 ## Quick Start
 
@@ -30,6 +33,7 @@ Run CLI demos:
 PYTHONPATH=src python3 -m diving_site_rank.cli demo
 PYTHONPATH=src python3 -m diving_site_rank.cli degraded
 PYTHONPATH=src python3 -m diving_site_rank.cli policy-update
+PYTHONPATH=src python3 -m diving_site_rank.cli manifest
 ```
 
 Start the HTTP API server (port `8000` inside container, `${PORT:-18611}` via `compose.yaml`):
@@ -50,3 +54,6 @@ PYTHONPATH=src python3 -m diving_site_rank.cli serve --host 127.0.0.1 --port 800
 - `POST /api/v1/diving/fatigue/dampen`: Boat transit & reverse-profile fatigue damping
 - `POST /api/v1/diving/policy/update`: Policy edition publish + downstream cache invalidation
 - `GET /api/v1/diving/journal`: Audit journal query & aggregate summary
+- `POST /api/v1/diving/departure/manifest`: Pre-departure deliverable manifest (last-minute changes → per-site DELIVER/HOLD with fresh ordering & re-conserved quotas)
+- `POST /api/v1/diving/tech-auth/grant`: Grant tech-schedule reverse-profile exemption
+- `POST /api/v1/diving/tech-auth/revoke`: Revoke tech-schedule exemption mid-scheduling

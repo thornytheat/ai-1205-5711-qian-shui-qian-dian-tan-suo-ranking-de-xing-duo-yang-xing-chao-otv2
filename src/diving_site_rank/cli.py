@@ -26,6 +26,16 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("demo", help="Run standard sample_data/candidates_marine.json rerank pipeline")
     sub.add_parser("degraded", help="Run degraded & OOD edge-case dataset sample_data/degraded_tide_queries.json")
 
+    p_manifest = sub.add_parser(
+        "manifest",
+        help="Run baseline rerank then seal a pre-departure deliverable manifest with last-minute changes",
+    )
+    p_manifest.add_argument(
+        "--file",
+        default=str(_project_root() / "sample_data" / "departure_change_payload.json"),
+        help="Path to departure change JSON payload",
+    )
+
     p_update = sub.add_parser("policy-update", help="Apply a policy update JSON file and invalidate caches")
     p_update.add_argument(
         "--file",
@@ -61,6 +71,32 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "degraded":
         output = pipeline.run_sample_file("degraded_tide_queries.json")
         print(json.dumps(output, indent=2, ensure_ascii=False))
+        return 0
+
+    if args.command == "manifest":
+        payload_path = Path(args.file)
+        payload = json.loads(payload_path.read_text(encoding="utf-8"))
+        baseline = pipeline.run_rerank(payload["baseline"])
+        manifest = pipeline.build_departure_manifest(
+            {
+                "trip_id": payload.get("trip_id"),
+                "base_run_id": baseline.run_id,
+                "rerank": payload["baseline"],
+                "changes": payload.get("changes", {}),
+            }
+        )
+        print(
+            json.dumps(
+                {
+                    "dataset": payload_path.name,
+                    "baseline_run_id": baseline.run_id,
+                    "baseline_final_site_ids": [s["site_id"] for s in baseline.final_slate],
+                    "manifest": manifest,
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
         return 0
 
     if args.command == "policy-update":

@@ -80,6 +80,52 @@ class DivingRerankJournalService:
         )
         return self._repo.append(entry)
 
+    def record_departure_manifest(
+        self,
+        *,
+        run_id: str,
+        edition_id: str,
+        config_hash: str,
+        slot_conserved: bool,
+        payload: dict[str, Any],
+    ) -> int:
+        """Append a DEPARTURE_MANIFEST audit record for a sealed deliverable list."""
+        entry = RerankJournalEntry(
+            run_id=run_id,
+            edition_id=edition_id,
+            config_hash=config_hash,
+            event_type="DEPARTURE_MANIFEST",
+            ndcg_at_k=0.0,
+            ild_score=0.0,
+            ood_rejected=0,
+            slot_conserved=slot_conserved,
+            payload=payload,
+        )
+        return self._repo.append(entry)
+
+    def record_tech_auth_event(
+        self,
+        *,
+        run_id: str,
+        edition_id: str,
+        config_hash: str,
+        action: str,
+        payload: dict[str, Any],
+    ) -> int:
+        """Append a TECH_AUTH_GRANT or TECH_AUTH_REVOKE audit record."""
+        entry = RerankJournalEntry(
+            run_id=run_id,
+            edition_id=edition_id,
+            config_hash=config_hash,
+            event_type=f"TECH_AUTH_{action}",
+            ndcg_at_k=0.0,
+            ild_score=0.0,
+            ood_rejected=0,
+            slot_conserved=True,
+            payload=payload,
+        )
+        return self._repo.append(entry)
+
     def list_entries(
         self,
         *,

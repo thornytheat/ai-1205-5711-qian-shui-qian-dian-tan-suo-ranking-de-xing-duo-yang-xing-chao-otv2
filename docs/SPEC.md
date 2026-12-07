@@ -11,6 +11,7 @@
 | `boat_fatigue_damper` | `DiveSequenceCandidate`, `DiverFatigueState`, `FatiguePolicy` | `DampedDiveCandidate` | `fatigue_multiplier in [0.05, 1.0]`; reverse profile blocked when `depth > prior + tol` |
 | `dive_policy_versioner` | `PolicyUpdateRequest` | `PolicyPublishReport` | SHA-256 16-hex `config_hash`; WAL atomic commit + downstream cache clear |
 | `diving_rerank_journal` | `RerankJournalEntry` | `JournalAggregateMetrics`, atomic run manifest JSON | Append-only SQLite WAL audit + JSON manifest parity |
+| `departure_clearance` | `DepartureChange`, `CompositeHazardPolicy` | `DepartureManifest`, `HeldItem` | Decision in `{FULL_DELIVERY, PARTIAL_DELIVERY, NO_DELIVERY}`; delivered slate re-ranked and quota re-conserved under the pinned policy version |
 
 ## 2. Core Mathematical Formulations
 
@@ -48,6 +49,10 @@ Remaining $N - \sum_k q_k$ slots are distributed one-by-one in descending order 
 | `OOD_IMPOSSIBLE_SITE_DEPTH` | Depth `<= 0m` or `> 120m` | Candidate rejected before scoring |
 | `OOD_NON_AQUATIC_TEMP` | Water temp `< -2C` or `> 42C` | Candidate rejected before scoring |
 | `OOD_HIGH_FEATURE_ENERGY` | Mahalanobis/z-energy exceeds cutoff | Candidate rejected before scoring |
-| `REVERSE_PROFILE_EXCEEDS_PRIOR_DEPTH` | Subsequent dive deeper than prior + tolerance | Utility zeroed unless `is_tech_schedule` |
+| `REVERSE_PROFILE_EXCEEDS_PRIOR_DEPTH` | Subsequent dive deeper than prior + tolerance | Utility zeroed unless `is_tech_schedule` exemption is currently authorized |
+| `COMPOSITE_CAVE_STRONG_CURRENT` | Cave/cenote terrain stacked with current `>= composite_hazard_policy.strong_current_knots` | Candidate excluded from tide/fatigue/quota/MMR stages even though each single factor passes |
+| `TECH_AUTH_REVOKED` | Tech-schedule authorization revoked mid-scheduling | Reverse-profile exemption no longer applies; held item flagged in departure manifest |
+| `SITE_REMOVED_BY_LAST_MINUTE_CHANGE` | Site removed or absent from the refreshed candidate set at departure | Held in manifest; never delivered |
+| `QUOTA_EXCLUDED_UNDER_REALLOCATION` | Passed all gates but cut by re-allocated quota or rerank budget | Held in manifest with fresh quota plan |
 | `EMPTY_RELEVANT_SET` | `IDCG == 0` (zero relevant ground truth items) | Returns `ndcg_at_k=0.0`, `empty_relevant_count=1` |
 | `MASKED_PADDING` | `valid_mask` entry is `False` | Zeroed without affecting active items |

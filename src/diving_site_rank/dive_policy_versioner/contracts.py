@@ -16,6 +16,7 @@ class PolicyUpdateRequest:
     mmr_lambda: float | None = None
     terrain_window_size: int | None = None
     max_consecutive_same_terrain: int | None = None
+    composite_hazard_policy: dict[str, Any] | None = None
     reason: str = "policy_update"
 
 
